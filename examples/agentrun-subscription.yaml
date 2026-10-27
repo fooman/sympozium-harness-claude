@@ -61,7 +61,7 @@ spec:
     allowUnmetered: true
   imagePolicy:
     allowedRegistries:
-      - docker.io/fooman/sympozium-harness-claude@sha256:df683140474a62c4aeec3cb22f7232e0e86e34c1fdf5391eacf842db1d1391aa
+      - docker.io/fooman/sympozium-harness-claude@sha256:b0571414f308e381454487547909cbfcd0c4904568a250d65983784694ef6a5f
 ---
 # 2. THE RUNTIME
 #
@@ -70,11 +70,11 @@ spec:
 apiVersion: sympozium.ai/v1alpha1
 kind: AgentRuntime
 metadata:
-  name: claude-code-v2-1-308
+  name: claude-code-v2-1-312
 spec:
   # Digest-pinned, and required to be. This must match the allowedRegistries
   # entry above as written.
-  image: docker.io/fooman/sympozium-harness-claude@sha256:df683140474a62c4aeec3cb22f7232e0e86e34c1fdf5391eacf842db1d1391aa
+  image: docker.io/fooman/sympozium-harness-claude@sha256:b0571414f308e381454487547909cbfcd0c4904568a250d65983784694ef6a5f
   contractVersion: v1alpha1
 
   # WHAT THIS IMAGE HONOURS. Sympozium did not build the image and cannot
@@ -122,7 +122,7 @@ metadata:
   name: claude-demo
 spec:
   policyRef: claude-demo-policy
-  runtimeRef: claude-code-v2-1-308
+  runtimeRef: claude-code-v2-1-312
   authRefs:
     - provider: anthropic
       secret: claude-subscription
@@ -148,7 +148,7 @@ spec:
       # The runtime supplies the image and the capability declaration. With
       # runtimeRef on the Agent this line is redundant; it is spelled out
       # because a run that names its runtime is a run you can read.
-      runtime: claude-code-v2-1-308
+      runtime: claude-code-v2-1-312
 
       # Object-form tasks carry no top-level prompt, so harness mode takes the
       # task text from here. The adapter hands it to Claude Code on stdin.
