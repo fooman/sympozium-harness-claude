@@ -15,6 +15,8 @@
 #   TOOL_POLICY_DENY             → --disallowedTools
 #   MCP_CONFIG_PATH (JSON)       → one generated --mcp-config, strictly
 #   task.parameters.args         → extra claude flags, after the adapter's
+#   GATE_IN_PLACE_* + /gate      → --session-id on a first attempt, --resume
+#                                  with the gate's retry card on a later one
 #
 # The answer comes back from Claude Code's stream-json output, with real token
 # usage, through harness::parse_output. The pod log shows one line per tool
@@ -119,9 +121,10 @@ fi
 
 # ── harness hygiene ─────────────────────────────────────────────────────────
 #
-# $HOME is the run's fresh emptyDir, so Claude Code's config and state start
-# empty every run: no ambient login, settings or MCP servers to win over what
-# the AgentRun says.
+# $HOME starts empty every run: no ambient login, settings or MCP servers to
+# win over what the AgentRun says. On an in-place gate retry it is a PVC that
+# belongs to the run; the adapter clears it before each attempt and carries
+# over only the conversation (see "in-place gate retry" below).
 export CLAUDE_CONFIG_DIR="${HOME:-/home/agent}/.claude"
 export DISABLE_AUTOUPDATER=1
 export CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
@@ -137,7 +140,6 @@ argv=(
   --verbose
   --model "$MODEL"
   --permission-mode bypassPermissions
-  --no-session-persistence
   # Only settings from the fresh $HOME. /workspace is agent-written and
   # persists between runs; its .claude/settings*.json could otherwise add
   # hooks, env or an apiKeyHelper.
@@ -219,6 +221,71 @@ if [ -n "${TOOL_POLICY_DENY:-}" ]; then
   [ "${#denied[@]}" -eq 0 ] || argv+=(--disallowedTools "${denied[@]}")
 fi
 
+# ── in-place gate retry ─────────────────────────────────────────────────────
+#
+# With lifecycle.retry.inPlace, Sympozium runs each gate attempt in a new pod
+# of the same run, with the same /workspace and $HOME. This pod runs one
+# attempt, GATE_IN_PLACE_START_ATTEMPT. If the gate sent the previous attempt
+# back, its verdict is in /gate/verdict-<N-1>.json, and this attempt resumes
+# that conversation with the verdict's card as the next user message. The
+# runtime declares `resume` for this.
+#
+# Only the conversation carries over. Everything else in $HOME is removed
+# before each attempt (see "run" below), so nothing the model wrote there,
+# such as Claude Code settings with hooks, a CLAUDE.md, or a .bashrc the Bash
+# tool would load, reaches the next attempt. What is kept lives in
+# $HOME/.sympozium: the session id, which the adapter picks so the resume
+# names the exact session, and that session's transcript, which Claude Code
+# writes under $CLAUDE_CONFIG_DIR/projects/<cwd>/<id>.jsonl.
+#
+# A retry with no session to resume fails rather than starting over. The card
+# says what the gate found, not what the task was, so a fresh session would
+# get feedback on work it has never seen.
+GATE_DIR="${HARNESS_GATE_DIR:-/gate}"
+KEPT_DIR="${HOME:-/home/agent}/.sympozium"
+SESSION_FILE="$KEPT_DIR/session-id"
+# Claude Code's directory name for the working directory: every character
+# that is not a letter or digit becomes "-", so /workspace is -workspace.
+PROJECT_KEY="$(pwd -P | sed 's/[^A-Za-z0-9]/-/g')"
+uuid_re='^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+IN_PLACE=""
+RETRY_CARD=""
+SESSION_ID=""
+TRANSCRIPT=""
+if [ "${GATE_IN_PLACE_ENABLED:-}" = true ]; then
+  IN_PLACE=1
+  attempt="${GATE_IN_PLACE_START_ATTEMPT:-1}"
+  [[ "$attempt" =~ ^[1-9][0-9]*$ ]] ||
+    harness::fail "harness/claude-code: GATE_IN_PLACE_START_ATTEMPT \"$attempt\" is not an attempt number"
+  verdict="$GATE_DIR/verdict-$((attempt - 1)).json"
+  if [ "$attempt" -gt 1 ] && [ -s "$verdict" ]; then
+    [ "$(jq -r '.action // ""' "$verdict" 2>/dev/null)" = continue ] ||
+      harness::fail "harness/claude-code: $verdict is not a continue verdict"
+    RETRY_CARD="$(jq -r '.card // ""' "$verdict")"
+    [ -n "$RETRY_CARD" ] ||
+      harness::fail "harness/claude-code: $verdict has no card; this Sympozium does not render retry cards for harness runs"
+    # Real files only. $HOME is writable by the model, and a link here could
+    # point the adapter at something else.
+    if [ -d "$KEPT_DIR" ] && [ ! -L "$KEPT_DIR" ] && [ -f "$SESSION_FILE" ] && [ ! -L "$SESSION_FILE" ]; then
+      SESSION_ID="$(tr -d '[:space:]' 2>/dev/null < "$SESSION_FILE" || true)"
+    fi
+    [[ "$SESSION_ID" =~ $uuid_re ]] ||
+      harness::fail "harness/claude-code: attempt $attempt is a gate retry, but \$HOME has no session to resume ($SESSION_FILE); is \$HOME kept between attempts?"
+    TRANSCRIPT="projects/$PROJECT_KEY/$SESSION_ID.jsonl"
+    [ -f "$CLAUDE_CONFIG_DIR/$TRANSCRIPT" ] && [ ! -L "$CLAUDE_CONFIG_DIR/$TRANSCRIPT" ] ||
+      harness::fail "harness/claude-code: attempt $attempt is a gate retry, but session $SESSION_ID has no transcript at $CLAUDE_CONFIG_DIR/$TRANSCRIPT"
+    argv+=(--resume "$SESSION_ID")
+  else
+    # A version-4 UUID, from /dev/urandom so it needs nothing the image lacks.
+    hex="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+    SESSION_ID="$(printf '%s-%s-4%s-%x%s-%s' "${hex:0:8}" "${hex:8:4}" "${hex:13:3}" \
+      $(( (0x${hex:16:1} & 0x3) | 0x8 )) "${hex:17:3}" "${hex:20:12}")"
+    argv+=(--session-id "$SESSION_ID")
+  fi
+else
+  argv+=(--no-session-persistence)
+fi
+
 # Extra argv from task.parameters.args, set by the AgentRun author.
 argv+=("$@")
 
@@ -244,9 +311,41 @@ fi
 
 TASK_TEXT="$(harness::task)"
 [ -n "$TASK_TEXT" ] || harness::fail "harness/claude-code: no task supplied (TASK env is empty and /ipc/input/task.json has no task)"
+# A retry's prompt is the gate's card. The task is already in the session.
+[ -z "$RETRY_CARD" ] || TASK_TEXT="$RETRY_CARD"
+
+if [ -n "$IN_PLACE" ]; then
+  # A fresh $HOME for this attempt, as a run without a gate gets from its
+  # emptyDir, with only the conversation carried over. $HOME is the run's own
+  # PVC, so this removes nothing but what earlier attempts left; the guard is
+  # for a $HOME pointed somewhere that is not.
+  case "$HOME" in
+    "" | / | /workspace | /workspace/* | "$(pwd -P)")
+      harness::fail "harness/claude-code: refusing to clear \$HOME ($HOME) for an in-place attempt" ;;
+  esac
+  rm -rf -- "$KEPT_DIR.next"
+  ( umask 077; mkdir -p "$KEPT_DIR.next" ) ||
+    harness::fail "harness/claude-code: \$HOME ($HOME) is not writable"
+  if [ -n "$TRANSCRIPT" ]; then
+    mv -- "$CLAUDE_CONFIG_DIR/$TRANSCRIPT" "$KEPT_DIR.next/session.jsonl" ||
+      harness::fail "harness/claude-code: could not keep the transcript of session $SESSION_ID"
+  fi
+  # lost+found is the volume's own, owned by root, and nothing reads it.
+  find "$HOME" -mindepth 1 -maxdepth 1 ! -name "$(basename "$KEPT_DIR").next" ! -name lost+found \
+    -exec rm -rf -- {} + ||
+    harness::fail "harness/claude-code: could not clear \$HOME ($HOME) for this attempt"
+  mv -- "$KEPT_DIR.next" "$KEPT_DIR"
+  ( umask 077; printf '%s\n' "$SESSION_ID" > "$SESSION_FILE" ) ||
+    harness::fail "harness/claude-code: could not write $SESSION_FILE"
+fi
 
 mkdir -p "$CLAUDE_CONFIG_DIR" 2>/dev/null && [ -w "$CLAUDE_CONFIG_DIR" ] ||
   harness::fail "harness/claude-code: \$HOME ($HOME) is not writable"
+if [ -n "$TRANSCRIPT" ]; then
+  ( umask 077; mkdir -p "$(dirname "$CLAUDE_CONFIG_DIR/$TRANSCRIPT")" ) &&
+    mv -- "$KEPT_DIR/session.jsonl" "$CLAUDE_CONFIG_DIR/$TRANSCRIPT" ||
+    harness::fail "harness/claude-code: could not restore the transcript of session $SESSION_ID"
+fi
 ( umask 077; printf '%s' "$MCP_CONFIG" > "$MCP_CONFIG_FILE" ) ||
   harness::fail "harness/claude-code: could not write $MCP_CONFIG_FILE"
 

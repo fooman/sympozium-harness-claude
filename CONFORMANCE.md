@@ -28,18 +28,19 @@ build time or at AgentRun startup. Nothing is downloaded during a run.
 
 ## Capabilities
 
-Declared: **`persona`** and **`toolFilter`**.
+Declared: **`persona`**, **`toolFilter`** and **`resume`**.
 
 | | How |
 |---|---|
 | `persona` | `spec.systemPrompt` is appended to Claude Code's system prompt with `--append-system-prompt`. |
 | `toolFilter` | `spec.toolPolicy.allow` becomes `--tools`, which removes every other built-in tool from the model's context. `deny` becomes `--disallowedTools`, which holds in `bypassPermissions` mode. agent-runner's tool names are mapped to Claude Code's. `./verify.sh image` checks the result from Claude Code's own init event. |
+| `resume` | A first in-place attempt names its session with `--session-id` and keeps the id in `$HOME/.sympozium`. A later attempt runs `--resume <id>` with the verdict's `card` from `/gate/verdict-<N-1>.json` as the prompt. Before each in-place attempt `$HOME` is emptied except for the session id and its transcript. A retry with no session fails the run. `./verify.sh image` checks with the real binary that planted files are gone and the second attempt still finds the session. |
 
 Not declared, and rejected at admission if a run asks for them:
 
 | | Why |
 |---|---|
-| `outputSchema`, `subagents`, `resume` | Rejected by Sympozium for any harness image; there is no mediated way for an external process to implement them. |
+| `outputSchema`, `subagents` | Rejected by Sympozium for any harness image; there is no mediated way for an external process to implement them. |
 
 MCP and SkillPack tools are supported: `MCP_CONFIG_PATH` becomes one
 `--mcp-config` of `http` servers, passed with `--strict-mcp-config`. The
@@ -68,9 +69,9 @@ here.
 
 | Stage | Proves | Result |
 |---|---|---|
-| `./verify.sh args` | the generated invocation (argv, env, MCP config) and every loud failure it owes: a missing credential, a subscription token aimed at a third party, a non-Anthropic provider, a pattern in allow, an untranslatable MCP entry, a redacted dump | 54 passed |
-| `./verify.sh contract` | the result contract against a stub harness (success, error, a forged `__SYMPOZIUM_RESULT__` marker, an unwritable result path, metrics validation, the parse and log hooks, SIGTERM) and against a stub `claude` (stream-json results, usage, the skip marker, what reaches the pod log) | 68 passed |
-| `./verify.sh image <tag>` | the pinned Claude Code boots in the image, and its own init event shows the named model, exactly the allowed built-in tool, and the MCP entry; the dead endpoint fails the run through the contract, not the flags | 7 passed |
+| `./verify.sh args` | the generated invocation (argv, env, MCP config) and every loud failure it owes: a missing credential, a subscription token aimed at a third party, a non-Anthropic provider, a pattern in allow, an untranslatable MCP entry, a redacted dump | 66 passed |
+| `./verify.sh contract` | the result contract against a stub harness (success, error, a forged `__SYMPOZIUM_RESULT__` marker, an unwritable result path, metrics validation, the parse and log hooks, SIGTERM) and against a stub `claude` (stream-json results, usage, the skip marker, what reaches the pod log, an in-place retry resuming its session with the card in a cleared `$HOME`) | 76 passed |
+| `./verify.sh image <tag>` | the pinned Claude Code boots in the image, and its own init event shows the named model, exactly the allowed built-in tool, and the MCP entry; the dead endpoint fails the run through the contract, not the flags; an in-place retry finds the session its first attempt kept, and nothing else planted in `$HOME` | 10 passed |
 | `./verify.sh conformance <tag>` | the container boundary: UID 1000, read-only root, `/workspace`, no TTY, the task from `/ipc/input/task.json`, the published failure-path smoke, a refused contract version, the official skip marker, identical boot on tmpfs, and SIGTERM | 17 passed |
 
 The upstream fixture passes unmodified against the same image. It is pinned to
@@ -108,5 +109,8 @@ Three checks trace back to real defects found while building this adapter:
   layout; the next `scripts/release.sh` run publishes, verifies and records
   one.
 - **An SBOM and a vulnerability scan** of the published image.
+- **An in-place gate retry through Sympozium.** `resume` needs a Sympozium that
+  runs each gate attempt in its own pod and puts the retry card in the verdict.
+  The adapter side is checked here; a cluster run is not recorded yet.
 - **A signature or attestation for the published image**, so an operator can
   check that the digest they approve was built from this source.

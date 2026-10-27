@@ -50,10 +50,12 @@ spec:
   # Everything this image honours. `spec.systemPrompt` is appended to Claude
   # Code's system prompt. `spec.toolPolicy` becomes Claude Code's own --tools
   # and --disallowedTools, which remove tools from the model's context rather
-  # than prompting for them. README.md says what each name maps to.
+  # than prompting for them. `resume` resumes the Claude Code session in each
+  # new pod of an in-place gate retry. README.md says what each name maps to.
   capabilities:
     - persona
     - toolFilter
+    - resume
 
   # The runtime's default routing. A run may still state its own; this is what
   # an ordinary string-form run on a bound Agent inherits.

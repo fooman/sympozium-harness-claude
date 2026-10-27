@@ -30,7 +30,7 @@ metadata:
 spec:
   image: docker.io/fooman/sympozium-harness-claude@sha256:df683140474a62c4aeec3cb22f7232e0e86e34c1fdf5391eacf842db1d1391aa
   contractVersion: v1alpha1
-  capabilities: [persona, toolFilter]
+  capabilities: [persona, toolFilter, resume]
   supportOwner: platform@example.com
 ```
 
@@ -142,6 +142,7 @@ the Agent.
 | `spec.toolPolicy.deny` | `--disallowedTools` |
 | `MCP_CONFIG_PATH` | one generated `--mcp-config`, with `--strict-mcp-config` |
 | `task.parameters.args` | extra `claude` flags, after the adapter's own |
+| `GATE_IN_PLACE_*`, `/gate` | `--session-id` on a first attempt, `--resume` and the retry card on a later one, see below |
 
 `spec.model.provider` must be `anthropic`. Claude Code only speaks the Anthropic API, so the
 adapter refuses any other provider rather than send the run somewhere it cannot work.
@@ -150,8 +151,10 @@ The model named on the run is the only model the run uses. The adapter sets `ANT
 the three `ANTHROPIC_DEFAULT_*_MODEL` variables and `CLAUDE_CODE_SUBAGENT_MODEL` to it, so
 background tasks and subagents do not fall back to a default the manifest never mentioned.
 
-Nothing ambient can outrank that. `$HOME` is a fresh `emptyDir` per run, and the adapter loads
-settings only from there (`--setting-sources user`). A `.claude/settings.json` that an earlier
+Nothing ambient can outrank that. `$HOME` starts empty every run, and the adapter loads
+settings only from there (`--setting-sources user`). An in-place gate retry keeps `$HOME`
+between the run's own attempts, so the adapter clears it before each attempt and carries over
+only the conversation, see below. A `.claude/settings.json` that an earlier
 run left in `/workspace` cannot add hooks, change the model or set an `apiKeyHelper`. A
 `.mcp.json` there is ignored too.
 
@@ -160,10 +163,10 @@ permission prompt in a pod. The pod is the sandbox: UID 1000, read-only root, no
 token, and `/ipc` narrowed to `input/` and `output/`. `toolPolicy` narrows what the model can do
 inside it.
 
-## Declare `persona` and `toolFilter`
+## Declare `persona`, `toolFilter` and `resume`
 
 That declaration is the whole basis on which Sympozium admits a harness run, and this image
-honours both fields.
+honours all three.
 
 **`persona`.** `spec.systemPrompt` is appended to Claude Code's own system prompt rather than
 replacing it, because that prompt carries Claude Code's tool-use instructions.
@@ -187,8 +190,30 @@ and so on.
 `./verify.sh image` checks this against the real binary. With `toolPolicy.allow: [Read,
 kubectl_get]`, Claude Code's own init event lists exactly one built-in tool.
 
-`outputSchema`, `subagents` and `resume` are rejected for any harness image. Claude Code's
-in-process subagents are not Sympozium child runs, and they inherit the tool filter.
+**`resume`.** With a response gate and `lifecycle.retry.inPlace: true`, Sympozium runs each
+gate attempt in a new pod of the same run, with the same `/workspace` and a `$HOME` that belongs
+to the run. The gate starts only after the attempt's pod has ended.
+
+- A first attempt starts Claude Code with `--session-id`, a UUID the adapter picks, and writes
+  it to `$HOME/.sympozium/session-id`. Claude Code keeps the conversation in
+  `$HOME/.claude/projects/-workspace/<id>.jsonl`.
+- A later attempt finds the gate's verdict for the previous one in `/gate/verdict-<N-1>.json`.
+  It runs `--resume <id>`, with the verdict's `card` as the prompt, in place of the task. The
+  conversation already holds the task and the earlier answer.
+- Before each in-place attempt, the adapter empties `$HOME` except for the session id and that
+  transcript. Settings with hooks or an `apiKeyHelper`, a `CLAUDE.md`, a `.bashrc` the Bash tool
+  would load: nothing else the model wrote there in one attempt reaches the next.
+- A retry with no session to resume fails the run rather than starting over, because the card
+  alone does not say what the task was.
+- Without in-place retry, nothing changes: `--no-session-persistence`, and the session ends
+  with the pod.
+
+`./verify.sh image` checks this against the real binary: the transcript lands in `$HOME`, files
+planted between the attempts are gone, and the second attempt's `--resume` still finds the
+session.
+
+`outputSchema` and `subagents` are rejected for any harness image. Claude Code's in-process
+subagents are not Sympozium child runs, and they inherit the tool filter.
 
 ## Token usage
 

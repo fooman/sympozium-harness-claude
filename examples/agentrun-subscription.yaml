@@ -85,9 +85,12 @@ spec:
   # `toolFilter`: spec.toolPolicy becomes --tools and --disallowedTools, which
   # remove tools from the model's context. Claude Code tool names (Bash, Read,
   # Edit, WebFetch, ...) are used as-is, and agent-runner's names are mapped.
+  # `resume`: an in-place gate retry resumes the Claude Code session, with the
+  # gate's feedback as the next message.
   capabilities:
     - persona
     - toolFilter
+    - resume
 
   # The runtime's default routing, which a string-form run on a bound Agent
   # inherits. No baseURL: the adapter talks to api.anthropic.com unless told
