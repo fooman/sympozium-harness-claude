@@ -26,9 +26,9 @@ restate none of it.
 apiVersion: sympozium.ai/v1alpha1
 kind: AgentRuntime
 metadata:
-  name: claude-code-v2-1-312
+  name: claude-code-v2-1-314
 spec:
-  image: docker.io/fooman/sympozium-harness-claude@sha256:b0571414f308e381454487547909cbfcd0c4904568a250d65983784694ef6a5f
+  image: docker.io/fooman/sympozium-harness-claude@sha256:842d8454bde5115bd7a919c787ad90baca04ecb2d7dd41d1ba8e00b9f0f56ff7
   contractVersion: v1alpha1
   capabilities: [persona, toolFilter, resume]
   supportOwner: platform@example.com
@@ -38,7 +38,7 @@ spec:
 task:
   mode: harness
   parameters:
-    runtime: claude-code-v2-1-312
+    runtime: claude-code-v2-1-314
     prompt: "Summarise what /workspace contains."
 ```
 
@@ -124,8 +124,8 @@ Two versions can run side by side. Each `manifests/claude-code-<version>.yaml` i
 ```yaml
 imagePolicy:
   allowedRegistries:
-    - docker.io/fooman/sympozium-harness-claude@sha256:<digest of 2.1.312>
-    - docker.io/fooman/sympozium-harness-claude@sha256:<digest of 2.1.312>
+    - docker.io/fooman/sympozium-harness-claude@sha256:<digest of 2.1.314>
+    - docker.io/fooman/sympozium-harness-claude@sha256:<digest of 2.1.314>
 ```
 
 Apply both manifests and each Agent runs the version its `runtimeRef` names. Move one Agent to
@@ -290,7 +290,7 @@ docker run --rm -e SYMPOZIUM_HARNESS_CONTRACT_VERSION=v1alpha1 … <image>
 The pod log shows one line per event worth watching, and never model text or tool input:
 
 ```
-harness/claude-code: 2.1.312 (Claude Code) model=claude-sonnet-5 auth=subscription
+harness/claude-code: 2.1.314 (Claude Code) model=claude-sonnet-5 auth=subscription
 harness/claude-code > session model=claude-sonnet-5 tools=12 mcp=sympozium-skills:connected
 harness/claude-code > tool Bash
 harness/claude-code > tool Edit
@@ -309,7 +309,7 @@ do that, and it removes the workspace copy once read so a leftover never skips t
 The gates are the ones
 [sympozium-ai/harness-adapters](https://github.com/sympozium-ai/harness-adapters) asks an adapter to
 pass before publication, and **[CONFORMANCE.md](CONFORMANCE.md)** records what this adapter claims
-against them and what was run to prove it. `manifests/claude-code-2.1.312.yaml` is the
+against them and what was run to prove it. `manifests/claude-code-2.1.314.yaml` is the
 `AgentRuntime` on its own.
 
 ## Build and check

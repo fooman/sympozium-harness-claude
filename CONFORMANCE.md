@@ -12,9 +12,9 @@ This is evidence for that contract. It is not an endorsement by Anthropic.
 
 | | |
 |---|---|
-| Image | `docker.io/fooman/sympozium-harness-claude:v2.1.312-1` |
-| Digest | `docker.io/fooman/sympozium-harness-claude@sha256:b0571414f308e381454487547909cbfcd0c4904568a250d65983784694ef6a5f` |
-| Upstream | Claude Code `2.1.312`, the native linux binary from `@anthropic-ai/claude-code-linux-{x64,arm64}`, pinned as the `CLAUDE_CODE_VERSION` default and checked against npm's published SHA-512 |
+| Image | `docker.io/fooman/sympozium-harness-claude:v2.1.314-1` |
+| Digest | `docker.io/fooman/sympozium-harness-claude@sha256:842d8454bde5115bd7a919c787ad90baca04ecb2d7dd41d1ba8e00b9f0f56ff7` |
+| Upstream | Claude Code `2.1.314`, the native linux binary from `@anthropic-ai/claude-code-linux-{x64,arm64}`, pinned as the `CLAUDE_CODE_VERSION` default and checked against npm's published SHA-512 |
 | Base | `debian:trixie-slim`, pinned by index digest, so a rebuild months later is the same image |
 | Contract | `v1alpha1`, checked at startup and refused if it is anything else |
 | Runs as | UID 1000, read-only root filesystem, `/workspace` |
