@@ -87,6 +87,13 @@ Claude Code prefers an API key over a token when both are set, so the adapter ex
 one. If a later Sympozium adds `CLAUDE_CODE_OAUTH_TOKEN` to the allowlist, the adapter takes it
 from there first.
 
+Under Sympozium's model mediation (`harnessPolicy.modelMediation: required`) the value is a per-run
+token and `spec.model.baseURL` becomes the harness gateway, which holds the real credential. The
+gateway's `anthropic` profile shapes the token like the kind of credential behind it, `sk-ant-api…`
+or `sk-ant-oat…`, so the table above still picks the mode. The controller sets
+`SYMPOZIUM_MODEL_MEDIATED=true`, which lets a subscription-shaped token go to the gateway's URL. No
+real subscription token reaches the pod.
+
 `claude setup-token` works in two steps. The browser shows a short code that you paste back into
 the terminal, and then the terminal prints the token. Store the token. The code is single-use,
 and a Secret holding it fails every run with `401 Invalid bearer token`.

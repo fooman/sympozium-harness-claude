@@ -152,6 +152,22 @@ verify_args() {
   jq_is "base URL mapped without /v1" '.env.ANTHROPIC_BASE_URL' 'https://proxy.example.com'
   DUMP="$(dump ANTHROPIC_API_KEY=proxy-key MODEL_BASE_URL=https://proxy.example.com)"
   jq_is "an unprefixed value for a proxy is that proxy's key" '.auth' 'api-key'
+  # Sympozium's harness gateway: the value is a token shaped like the real key,
+  # so both modes keep working against the gateway's URL.
+  GATEWAY_URL=https://harness-gateway.sympozium-system.svc/runs/team/run-1
+  DUMP="$(dump ANTHROPIC_API_KEY=sk-ant-oat01-run-token MODEL_BASE_URL="$GATEWAY_URL" SYMPOZIUM_MODEL_MEDIATED=true)"
+  jq_is "a mediated subscription token keeps subscription mode" '.auth' 'subscription'
+  jq_is "a mediated subscription run uses the gateway" '.env.ANTHROPIC_BASE_URL' "$GATEWAY_URL"
+  DUMP="$(dump ANTHROPIC_API_KEY=sk-ant-api03-run-token MODEL_BASE_URL="$GATEWAY_URL" SYMPOZIUM_MODEL_MEDIATED=true)"
+  jq_is "a mediated API key keeps API key mode" '.auth' 'api-key'
+  jq_is "a mediated API key run uses the gateway" '.env.ANTHROPIC_BASE_URL' "$GATEWAY_URL"
+  jq_is "a mediated run has no extra idle timeout" '.env.API_FORCE_IDLE_TIMEOUT' '0'
+  DUMP="$(dump ANTHROPIC_API_KEY=sk-ant-api03-run-token MODEL_BASE_URL="$GATEWAY_URL" SYMPOZIUM_MODEL_MEDIATED=true API_FORCE_IDLE_TIMEOUT=1)"
+  jq_is "an operator's idle timeout setting wins" '.env.API_FORCE_IDLE_TIMEOUT' '1'
+  DUMP="$(dump ANTHROPIC_API_KEY=sk-ant-api03-key MODEL_BASE_URL=https://proxy.example.com)"
+  jq_is "an unmediated run keeps the idle timeout" '.env | has("API_FORCE_IDLE_TIMEOUT")' 'false'
+  DUMP="$(dump ANTHROPIC_API_KEY=plain-run-token MODEL_BASE_URL="$GATEWAY_URL" SYMPOZIUM_MODEL_MEDIATED=true)"
+  jq_is "a plain mediated token is an API key" '.auth' 'api-key'
   DUMP="$(dump MODEL_BASE_URL=https://api.anthropic.com/v1)"
   jq_is "the Anthropic URL keeps subscription mode" '.auth' 'subscription'
   jq_is "the Anthropic URL is not exported" '.env | has("ANTHROPIC_BASE_URL")' 'false'
@@ -245,6 +261,8 @@ JSON
   rejects "a model name with spaces" "not a valid model name" MODEL_NAME='claude sonnet'
   rejects "a subscription token to a third party" "only sent to https://api.anthropic.com" \
     ANTHROPIC_API_KEY=sk-ant-oat01-x MODEL_BASE_URL=https://proxy.example.com
+  rejects "a subscription token with a false mediation value" "only sent to https://api.anthropic.com" \
+    ANTHROPIC_API_KEY=sk-ant-oat01-x MODEL_BASE_URL=https://proxy.example.com SYMPOZIUM_MODEL_MEDIATED=false
   rejects "an explicit token to a third party" "only sent to https://api.anthropic.com" \
     ANTHROPIC_API_KEY= CLAUDE_CODE_OAUTH_TOKEN=t MODEL_BASE_URL=https://proxy.example.com
   rejects "a relative base URL" "must be an absolute http(s) URL" ANTHROPIC_API_KEY=k MODEL_BASE_URL=proxy.example.com

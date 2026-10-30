@@ -109,14 +109,24 @@ export CLAUDE_CODE_SUBAGENT_MODEL="$MODEL"
 
 unset ANTHROPIC_BASE_URL
 if [ -n "$BASE_URL" ]; then
-  if [ "$AUTH_MODE" = subscription ] && [ "$BASE_URL" != "$ANTHROPIC_URL" ]; then
+  if [ "$AUTH_MODE" = subscription ] && [ "$BASE_URL" != "$ANTHROPIC_URL" ] &&
+    [ "${SYMPOZIUM_MODEL_MEDIATED:-}" != true ]; then
     # A subscription token is only valid at Anthropic. Sending it anywhere
-    # else would hand it to a third party.
+    # else would hand it to a third party. On a mediated run the value is a
+    # per-run token shaped like the real one, and the URL is Sympozium's
+    # harness gateway, which holds the real token. Only the controller can set
+    # this variable.
     harness::fail "harness/claude-code: MODEL_BASE_URL \"$MODEL_BASE_URL\" is not Anthropic; a subscription token is only sent to $ANTHROPIC_URL"
   fi
   [[ "$BASE_URL" =~ ^https?://[^[:space:]]+$ ]] ||
     harness::fail "harness/claude-code: MODEL_BASE_URL (spec.model.baseURL) must be an absolute http(s) URL, got \"$MODEL_BASE_URL\""
   [ "$BASE_URL" = "$ANTHROPIC_URL" ] || export ANTHROPIC_BASE_URL="$BASE_URL"
+fi
+# Through a custom base URL Claude Code adds a 5-minute body idle timeout that a
+# direct connection doesn't have. The stream watchdogs still run, so
+# CLAUDE_STREAM_IDLE_TIMEOUT_MS keeps meaning the same on a mediated run.
+if [ "${SYMPOZIUM_MODEL_MEDIATED:-}" = true ]; then
+  export API_FORCE_IDLE_TIMEOUT="${API_FORCE_IDLE_TIMEOUT:-0}"
 fi
 
 # ── harness hygiene ─────────────────────────────────────────────────────────
@@ -301,7 +311,7 @@ if [ -n "$DUMP_ONLY" ]; then
         argv: $argv,
         mcpConfig: $mcp,
         env: ($ENV | with_entries(
-          select((.key | test("^(ANTHROPIC_|CLAUDE_|MCP_|DISABLE_AUTOUPDATER$)")) or (.key | IN($platform_keys[])))
+          select((.key | test("^(ANTHROPIC_|CLAUDE_|MCP_|API_FORCE_IDLE_TIMEOUT$|DISABLE_AUTOUPDATER$)")) or (.key | IN($platform_keys[])))
           | if (.key | test("(API_KEY|TOKEN)$") or startswith("MCP_AUTH_")) or (.key | IN($platform_keys[]))
             then .value = "<redacted>" else . end)) }'
   exit 0
