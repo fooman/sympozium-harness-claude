@@ -33,13 +33,14 @@
 # An Anthropic API key works under the same Secret key; the adapter tells the
 # two apart.
 #
-# Requires Sympozium v0.10.51 or later: `harnessPolicy.allowUnmetered` below
-# is v0.10.51, and without it a harness run is denied at admission.
+# Requires a Sympozium release with the harness gateway, installed with
+# `harnessGateway.enabled=true`: `harnessPolicy.modelMediation` below keeps the
+# credential out of the run's pod, and a run fails if the gateway is missing.
 ---
 # 1. PERMITTING HARNESS MODE, AND BOUNDING WHICH IMAGES MAY RUN
 #
 # `harnessPolicy.enabled` is the opt-in. Harness mode replaces the trusted
-# primary process and hands it the run's model credential, so it fails closed:
+# primary process, so it fails closed:
 # an Agent with no `policyRef`, or one bound to a policy that omits this, is
 # denied at admission.
 #
@@ -47,6 +48,12 @@
 # This adapter does report real token usage, but Sympozium cannot check an
 # external harness's numbers, and on a subscription there is no per-token bill
 # to meter anyway.
+#
+# `harnessPolicy.modelMediation: required` keeps the real token out of the pod.
+# The harness holds a per-run token shaped like it, and Sympozium's harness
+# gateway swaps that for the real one on each model call. The model can read the
+# per-run token, which works only through the gateway, for this run, while it
+# runs. Set `off` to inject the real token into the harness instead.
 #
 # `imagePolicy.allowedRegistries` bounds *which* image. It matches by plain
 # string prefix, so the entry below is the full digest: `docker.io/fooman`
@@ -59,9 +66,10 @@ spec:
   harnessPolicy:
     enabled: true
     allowUnmetered: true
+    modelMediation: required
   imagePolicy:
     allowedRegistries:
-      - docker.io/fooman/sympozium-harness-claude@sha256:842d8454bde5115bd7a919c787ad90baca04ecb2d7dd41d1ba8e00b9f0f56ff7
+      - docker.io/fooman/sympozium-harness-claude@sha256:0ed3f131b06baa43e5d04ce54be40d50c3a445b8eac54e393d4a3f38ede8e97a
 ---
 # 2. THE RUNTIME
 #
@@ -70,11 +78,11 @@ spec:
 apiVersion: sympozium.ai/v1alpha1
 kind: AgentRuntime
 metadata:
-  name: claude-code-v2-1-314
+  name: claude-code-v2-1-341
 spec:
   # Digest-pinned, and required to be. This must match the allowedRegistries
   # entry above as written.
-  image: docker.io/fooman/sympozium-harness-claude@sha256:842d8454bde5115bd7a919c787ad90baca04ecb2d7dd41d1ba8e00b9f0f56ff7
+  image: docker.io/fooman/sympozium-harness-claude@sha256:0ed3f131b06baa43e5d04ce54be40d50c3a445b8eac54e393d4a3f38ede8e97a
   contractVersion: v1alpha1
 
   # WHAT THIS IMAGE HONOURS. Sympozium did not build the image and cannot
@@ -93,8 +101,8 @@ spec:
     - resume
 
   # The runtime's default routing, which a string-form run on a bound Agent
-  # inherits. No baseURL: the adapter talks to api.anthropic.com unless told
-  # otherwise, and a subscription token is never sent anywhere else.
+  # inherits. No baseURL: the upstream is api.anthropic.com. Under mediation the
+  # harness talks to the gateway, and the real token goes only to Anthropic.
   model:
     provider: anthropic
     model: claude-sonnet-5
@@ -113,8 +121,7 @@ spec:
 # agent-runner.
 #
 # `authRefs` is not optional. A harness run may use only a model credential
-# the backing Agent declares: the harness receives the credential as an
-# environment variable, so the Agent, not the run author, is the authority
+# the backing Agent declares, so the Agent, not the run author, is the authority
 # that grants it.
 apiVersion: sympozium.ai/v1alpha1
 kind: Agent
@@ -122,7 +129,7 @@ metadata:
   name: claude-demo
 spec:
   policyRef: claude-demo-policy
-  runtimeRef: claude-code-v2-1-314
+  runtimeRef: claude-code-v2-1-341
   authRefs:
     - provider: anthropic
       secret: claude-subscription
@@ -148,7 +155,7 @@ spec:
       # The runtime supplies the image and the capability declaration. With
       # runtimeRef on the Agent this line is redundant; it is spelled out
       # because a run that names its runtime is a run you can read.
-      runtime: claude-code-v2-1-314
+      runtime: claude-code-v2-1-341
 
       # Object-form tasks carry no top-level prompt, so harness mode takes the
       # task text from here. The adapter hands it to Claude Code on stdin.
@@ -167,8 +174,9 @@ spec:
     and say when you are unsure rather than guessing.
 
   # Requested `toolFilter`, and the runtime declares it. This run can read and
-  # search but not run commands or reach the web. Bash can read the run's
-  # credential from its environment, so deny it for untrusted input.
+  # search but not run commands or reach the web. Under mediation Bash can read
+  # only the per-run token, but it can still spend it during the run, so deny it
+  # for untrusted input.
   toolPolicy:
     deny:
       - Bash

@@ -29,7 +29,7 @@
 # CLAUDE_CODE_VERSION. scripts/release.sh does it as its first step, so every
 # release builds on the current Debian point release. Get a current one with:
 #   docker buildx imagetools inspect debian:trixie-slim --format '{{.Manifest.Digest}}'
-ARG RUNTIME_IMAGE=debian:trixie-slim@sha256:f6b08b09a05725f9431502d3b5714f5c4576e82c1a84fa1debe0c24a7e0c3ec4
+ARG RUNTIME_IMAGE=debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 
 # ── stage 1: fetch and verify the pinned binary ─────────────────────────────
 FROM ${RUNTIME_IMAGE} AS harness
@@ -44,9 +44,9 @@ FROM ${RUNTIME_IMAGE} AS harness
 # builds of the same source a different agent, and the digest an operator
 # approved would stop meaning anything. Bumping it is a commit, and
 # `./verify.sh image` is what says whether the bump still maps.
-ARG CLAUDE_CODE_VERSION=2.1.314
-ARG CLAUDE_CODE_SHA512_X64=620d1ae66a5d9060a52b4ae014cc5b096656df066daa03a16236c84802eac8be6d7c00c7857f4cb3a131034fde7df81227d31a59f1cc3e7b6bc9e386e8c93a1d
-ARG CLAUDE_CODE_SHA512_ARM64=695bfc50676932cd805db14f1a214ab58945ff53f490dad2c14acfc7d6bf840cc05be5b4c787b47ddcd56336e5b0bd0a68d483f152cb16af17f66ffc263e4784
+ARG CLAUDE_CODE_VERSION=2.1.341
+ARG CLAUDE_CODE_SHA512_X64=fd1172ecca607e3f91343afcbbc14021832f0bfbad0009891c9e5fbcc222ea590eafb59157b8be0276ea0a14afa968517c2da4be8edefe73c8297c7568307acd
+ARG CLAUDE_CODE_SHA512_ARM64=34f4c0f456b5fb3feecf773ce7dc6fcf0a3e7cf2b208d8e5faf7a3c46d78134d7204b5c0b11852eb33d35d21f5b580c3fabd5df2e9a9f760340ffd0ec8c87020
 ARG TARGETARCH
 
 RUN apt-get update \
